@@ -1765,193 +1765,142 @@ _BAY_REG_CHECK = {"checked_at": None, "status": "unknown", "species": {}}
 _BAY_REG_CHECKED_TS = 0.0
 _BAY_REG_CHECK_TTL_SECONDS = 24 * 60 * 60
 _BAY_REG_LOCK = Lock()
-_BAY_CDFW_URL = "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/SF-Bay"
+_BAY_CDFW_URL = "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Northern"
 
 @app.route("/api/bay-regulations-status")
 def bay_regulations_status():
-    """Read the official CDFW San Francisco Bay District regulations page and cache results for 24 hours."""
+    """Check CDFW's Northern Region rules and cache the result for 24 hours."""
     global _BAY_REG_CHECKED_TS
     import time
     from datetime import datetime
     from zoneinfo import ZoneInfo
+    from html import unescape
+
     now_ts = time.time()
-    now = datetime.now(ZoneInfo("America/Los_Angeles"))
-    if not _BAY_REG_CHECKED_TS or now_ts - _BAY_REG_CHECKED_TS >= _BAY_REG_CHECK_TTL_SECONDS:
-        with _BAY_REG_LOCK:
-            # Another request may have refreshed while this request waited for the lock.
-            now_ts = time.time()
-            if not _BAY_REG_CHECKED_TS or now_ts - _BAY_REG_CHECKED_TS >= _BAY_REG_CHECK_TTL_SECONDS:
-                page = ""
-                error = None
-                try:
-                    req = urllib.request.Request(
-                        _BAY_CDFW_URL,
-                        headers={"User-Agent": "HumboldtFishers/1.0 (CDFW regulation status checker; refresh every 24 hours)"},
-                    )
-                    with urllib.request.urlopen(req, timeout=20) as response:
-                        if response.status != 200:
-                            raise RuntimeError("CDFW returned HTTP " + str(response.status))
-                        raw = response.read().decode("utf-8", "ignore")
-                    raw = re.sub(r"<script\b[^>]*>.*?</script>|<style\b[^>]*>.*?</style>", " ", raw, flags=re.I | re.S)
-                    raw = re.sub(r"<[^>]+>", " ", raw)
-                    raw = raw.replace("&nbsp;", " ").replace("&#160;", " ").replace("&amp;", "&")
-                    page = re.sub(r"\s+", " ", raw).strip().lower()
-                except Exception as exc:
-                    error = str(exc)
+    if _BAY_REG_CHECKED_TS and now_ts - _BAY_REG_CHECKED_TS < _BAY_REG_CHECK_TTL_SECONDS:
+        return jsonify(_BAY_REG_CHECK)
 
-                # States: open = green (source explicitly lists an open ocean season),
-                # closed = red (source explicitly says closed / prohibited), check = yellow.
-                # This page covers the San Francisco Bay District summary; exact water, MPA, gear, and species rules still apply.
-                species = {}
-                def add(slug, state, label, detail):
-                    species[slug] = {"state": state, "label": label, "detail": detail, "source": _BAY_CDFW_URL}
+    with _BAY_REG_LOCK:
+        now_ts = time.time()
+        if _BAY_REG_CHECKED_TS and now_ts - _BAY_REG_CHECKED_TS < _BAY_REG_CHECK_TTL_SECONDS:
+            return jsonify(_BAY_REG_CHECK)
 
-                if page:
-                    if "ocean salmon" in page and "closed in the klamath management zone for the remainder of 2026" in page:
-                        add("chinook-salmon", "closed", "RED — Ocean salmon season closed in the Klamath Management Zone", "CDFW says the ocean salmon fishery is closed in the Klamath Management Zone for the remainder of 2026. This is an ocean rule; it does not decide separate Humboldt Bay or river fisheries. Do not target or retain ocean salmon in this closed zone.")
-                    else:
-                        add("chinook-salmon", "check", "YELLOW — Check the exact salmon fishery", "The current page did not clearly confirm an open season for this exact salmon fishery and location. Check the CDFW salmon season page and local river/bay rules before fishing or keeping a fish.")
+        try:
+            req = urllib.request.Request(
+                _BAY_CDFW_URL,
+                headers={"User-Agent": "FishHumboldt/1.0 (CDFW regulations; checks every 24 hours)"},
+            )
+            with urllib.request.urlopen(req, timeout=20) as response:
+                if response.status != 200:
+                    raise RuntimeError("CDFW returned HTTP " + str(response.status))
+                raw = response.read().decode("utf-8", "ignore")
 
-                    if "the recreational fishery for california halibut" in page and "remains open year-round" in page:
-                        add("california-halibut", "open", "GREEN — Ocean season open; size and bag limits apply", "CDFW says California halibut remains open year-round. North of Point Sur the daily bag and possession limit is 2 fish and the minimum size is 22 inches total length. Location, gear, and MPA restrictions still apply.")
-                    if "pacific sanddab and other flatfish" in page and "open year-round" in page:
-                        add("flounder", "check", "YELLOW — Identify the exact flatfish before keeping", "CDFW lists Pacific sanddab and specified flatfish (including butter sole, curlfin sole, flathead sole, rex sole, rock sole, and sand sole) as open year-round at all depths. Petrale sole and starry flounder are also listed open year-round with no depth restrictions or bag limits. This card groups several flatfish together, so identify the exact species and check its complete size, bag, and other rules before keeping it.")
-                    if "open fishing seasons" in page and "rockfish" in page and "closed fishing seasons" in page:
-                        add("rockfish", "open", "GREEN — Ocean rockfish season category open; species rules apply", "Rockfish is listed under CDFW's open North Coast ocean season categories. Exact species, depth, location, boat-versus-shore rules, bag limits, and marine protected areas can still restrict fishing or retention.")
-                    if "the recreational fishery for surfperch" in page and "open year-round" in page:
-                        add("surfperch", "open", "GREEN — Ocean season open; combined bag limit applies", "CDFW says surfperch is open year-round. The daily bag and possession limit is 20 fish combined across species (except shiner perch), with no more than 10 of any one species; redtail surfperch have a 10½-inch minimum. Confirm exact identification and local restrictions.")
-                    if "the recreational fishery for all rock crab species" in page and "open year-round, statewide" in page:
-                        add("red-rock-crab", "open", "GREEN — Rock crab season open; size and bag limits apply", "CDFW says rock crab, including red rock crab, is open year-round statewide with a 35-crab daily bag limit and 4-inch minimum size. Check current health advisories, legal gear, and any local restrictions before keeping crab.")
-                    if "the season for dungeness crab" in page and "closed as of july 31, 2026" in page:
-                        add("dungeness-crab", "closed", "RED — Dungeness crab season closed", "CDFW says the North Coast ocean Dungeness crab season closed July 31, 2026 and is scheduled to reopen November 7, 2026. Do not assume the scheduled date guarantees an opening: check the official page for any new delay or gear restriction on the day you go.")
-                    elif "dungeness crab" in page and "closed" in page:
-                        add("dungeness-crab", "closed", "RED — Dungeness crab closure shown by CDFW", "CDFW's current North Coast page shows Dungeness crab as closed. Check the official page for the current opening date and any in-season gear restrictions.")
-                    if "green sturgeon" in page and "may not be removed from the water, taken, or possessed at any time" in page:
-                        add("green-sturgeon", "closed", "RED — Protected; do not take or keep", "CDFW says green sturgeon may not be taken or possessed at any time and must be released immediately without removing it from the water.")
-                    if "catch-and-release fishing only for white sturgeon" in page and "daily bag and possession limit for white sturgeon is zero (0) fish" in page:
-                        add("white-sturgeon", "check", "YELLOW — Ocean catch-and-release only; zero retention", "CDFW states that white sturgeon fishing in ocean waters is catch-and-release only from October 1, 2026 through June 30, 2027, subject to the January 1–March 15 area closure. The daily and annual retention limits are zero. A Sturgeon Fishing Report Card and specific single-barbless-hook and handling rules apply. This ocean rule must not be treated as the rule for every San Francisco Bay, tidal river, or freshwater reach; check the exact waterbody and current sturgeon regulations before fishing.")
-                    if "pacific herring" in page and "open year-round" in page:
-                        add("anchovies", "check", "YELLOW — Anchovies not specifically verified", "CDFW's page specifically lists Pacific herring as open year-round, not anchovies. This check cannot confirm anchovy rules from that entry; verify the exact species and fishing method before keeping them.")
-                    add("sardines", "check", "YELLOW — Exact sardine rule not confirmed by this summary", "The San Francisco Bay District summary does not provide a specific sardine rule in the text checked. Follow the linked full ocean sport fishing regulations before targeting or retaining sardines.")
-                    add("bat-ray", "check", "YELLOW — Bat ray rule not specified on this summary", "The CDFW San Francisco Bay District summary does not give a specific recreational take, size, or bag rule for bat rays in the entries checked. This is not confirmation that a bat ray may be kept. Check the complete current California ocean sport fishing regulations and any local or marine protected area restrictions before targeting or retaining one.")
-                    if "ocean salmon" in page and "closed in the klamath management zone for the remainder of 2026" in page:
-                        add("coho-salmon", "closed", "RED — Ocean salmon season closed in the Klamath Management Zone", "CDFW lists the ocean salmon fishery as closed in the Klamath Management Zone for the remainder of 2026. Do not assume this answers separate bay or river rules; verify the exact fishery.")
-                    else:
-                        add("coho-salmon", "check", "YELLOW — Check exact salmon fishery", "This summary did not confirm a current open season for this exact salmon fishery and location. Check CDFW's salmon season rules before targeting or retaining coho.")
+            # Keep image alt text because CDFW uses it to label Open / Closed categories.
+            def keep_alt(match):
+                tag = match.group(0)
+                alt = re.search(r"\\balt\\s*=\\s*['\\\"]([^'\\\"]*)['\\\"]", tag, re.I)
+                return " " + (alt.group(1) if alt else "") + " "
+            raw = re.sub(r"<img\\b[^>]*>", keep_alt, raw, flags=re.I)
+            raw = re.sub(r"<script\\b[^>]*>.*?</script>|<style\\b[^>]*>.*?</style>", " ", raw, flags=re.I | re.S)
+            page = unescape(re.sub(r"<[^>]+>", " ", raw))
+            page = re.sub(r"\\s+", " ", page).strip().lower()
 
-                # Fetch the North Coast page separately for Humboldt-area species.
-                north_page = ""
-                north_url = "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Northern"
-                try:
-                    req = urllib.request.Request(
-                        north_url,
-                        headers={"User-Agent": "FishHumboldt/1.0 (CDFW regulation status checker; refresh every 24 hours)"},
-                    )
-                    with urllib.request.urlopen(req, timeout=20) as response:
-                        if response.status != 200:
-                            raise RuntimeError("CDFW Northern Region returned HTTP " + str(response.status))
-                        north_raw = response.read().decode("utf-8", "ignore")
-                    north_raw = re.sub(r"<script\b[^>]*>.*?</script>|<style\b[^>]*>.*?</style>", " ", north_raw, flags=re.I | re.S)
-                    north_raw = re.sub(r"<[^>]+>", " ", north_raw)
-                    north_raw = north_raw.replace("&nbsp;", " ").replace("&#160;", " ").replace("&amp;", "&")
-                    north_page = re.sub(r"\s+", " ", north_raw).strip().lower()
-                except Exception as exc:
-                    error = (error + "; " if error else "") + "Northern Region source: " + str(exc)
+            open_start = page.find("open fishing seasons")
+            closed_start = page.find("closed fishing seasons")
+            if open_start < 0 or closed_start < 0 or closed_start <= open_start:
+                raise RuntimeError("CDFW's page layout changed; species status was not updated.")
 
-                # Only update the species requested for repair here. All other
-                # species retain their existing rules and results above.
-                if north_page:
-                    if "closed ocean salmon" in north_page or ("closed fishing seasons" in north_page and "ocean salmon" in north_page):
-                        salmon_detail = "CDFW's Northern Region page lists ocean salmon as closed for the North Coast region. This applies to ocean salmon fishing in the listed region; do not use it to infer separate river rules. Coho (silver) salmon are excluded from California's ocean salmon daily bag allowance."
-                        species["chinook-salmon"] = {"state": "closed", "label": "RED — Ocean salmon closed in the Northern Region", "detail": salmon_detail, "source": north_url}
-                        species["coho-salmon"] = {"state": "closed", "label": "RED — Ocean salmon closed; coho may not be retained", "detail": salmon_detail, "source": north_url}
-                    if "pacific sanddab and other flatfish" in north_page and "open year-round" in north_page:
-                        species["flounder"] = {"state": "open", "label": "GREEN — Listed flatfish open year-round", "detail": "CDFW lists Pacific sanddab and specified flatfish as open year-round at all depths, including butter sole, curlfin sole, flathead sole, rex sole, rock sole and sand sole. Petrale sole and starry flounder are also listed open year-round. Identify the exact flatfish and check its individual size and bag rules before keeping it.", "source": north_url}
-                    if "the recreational fishery for surfperch" in north_page and "open" in north_page:
-                        species["surfperch"] = {"state": "open", "label": "GREEN — Surfperch season open; limits apply", "detail": "CDFW lists North Coast surfperch as open. The general daily bag and possession limit is 20 fish combined (except shiner perch), no more than 10 of any one species; redtail surfperch minimum size is 10½ inches total length. Verify the exact current local rule before keeping fish.", "source": north_url}
-                    species["anchovies"] = {"state": "check", "label": "YELLOW — Anchovy rule not separately listed", "detail": "CDFW's Northern Region summary does not give a specific recreational rule for anchovies. Do not substitute the Pacific herring rule for anchovies; check the full current regulations for the exact baitfish and collection method.", "source": north_url}
-                    species["sardines"] = {"state": "check", "label": "YELLOW — Sardine rule not separately listed", "detail": "CDFW's Northern Region summary does not give a specific recreational rule for sardines. Do not assume Pacific herring limits apply to sardines; verify the exact species and method in the full current regulations.", "source": north_url}
-                    species["bat-ray"] = {"state": "check", "label": "YELLOW — Bat ray retention rule not confirmed", "detail": "The Northern Region summary does not state a specific bat ray bag, size or retention rule. This is not confirmation that retention is allowed; check the full California ocean sport-fishing regulations and local marine protected area restrictions before keeping one.", "source": north_url}
+            open_section = page[open_start:closed_start]
+            closed_section = page[closed_start:]
+            full_text = page
 
-                # If CDFW blocks or times out on the server request, retain a clearly labelled
-                # fallback based on the official page's published CDFW summary instead
-                # of replacing every card with an unhelpful yellow. The message below makes
-                # clear that this snapshot could not be freshly verified.
-                if not page:
-                    def snap(slug, state, label, detail):
-                        species[slug] = {"state": state, "label": label, "detail": detail, "source": _BAY_CDFW_URL}
-                    snap("chinook-salmon", "closed", "RED — Ocean salmon closed in Klamath Management Zone", "CDFW's page says ocean salmon is closed in the Klamath Management Zone for the remainder of 2026. This is for the named ocean zone only; do not apply it automatically to Humboldt Bay or river fisheries.")
-                    snap("coho-salmon", "closed", "RED — Ocean salmon closed in Klamath Management Zone", "The CDFW North Coast summary lists ocean salmon as closed in the Klamath Management Zone for the remainder of 2026. Exact bay and river rules are separate.")
-                    snap("california-halibut", "open", "GREEN — Ocean season listed open; limits apply", "CDFW's Oct 9, 2026 summary says California halibut is open year-round. North of Point Sur: 2 fish daily/possession and 22-inch minimum total length. Local bay, gear and MPA restrictions still apply.")
-                    snap("flounder", "check", "YELLOW — Identify the exact flatfish", "The CDFW San Francisco Bay District summary lists Pacific sanddab and specified flatfish as open year-round at all depths. Petrale sole and starry flounder are also listed open year-round with no depth restrictions or bag limits. This card groups several flatfish together; identify the exact species and verify its complete size, bag, and other rules before keeping it.")
-                    snap("rockfish", "open", "GREEN — Ocean season category listed open", "CDFW lists rockfish under open North Coast ocean fishing seasons. Species, depth, boat/shore rules, bag limits and MPAs can still restrict fishing or retention.")
-                    snap("surfperch", "open", "GREEN — Ocean season listed open; limits apply", "CDFW says surfperch is open year-round. Combined daily bag/possession limit is 20 (except shiner perch), with no more than 10 of any one species; redtail surfperch minimum size is 10½ inches.")
-                    snap("anchovies", "check", "YELLOW — Anchovy rule not confirmed by this summary", "CDFW specifically lists Pacific herring, not anchovies, in the page text. Do not assume they have the same rules; verify the exact species and method.")
-                    snap("sardines", "check", "YELLOW — Sardine rule not confirmed by this summary", "The San Francisco Bay District summary does not give a specific sardine rule in its listed entries. Check the full current ocean sport-fishing rules before targeting or keeping sardines.")
-                    snap("bat-ray", "check", "YELLOW — Bat ray rule not specified on this summary", "The CDFW San Francisco Bay District summary does not give a specific recreational take, size, or bag rule for bat rays in the entries checked. This is not confirmation that a bat ray may be kept. Check the complete current California ocean sport fishing regulations and local restrictions before targeting or retaining one.")
-                    snap("green-sturgeon", "closed", "RED — Protected; do not take or keep", "CDFW says green sturgeon may not be taken or possessed at any time and must be released immediately without being removed from the water.")
-                    snap("white-sturgeon", "check", "YELLOW — Verify the exact waterbody; ocean retention is zero", "The CDFW page states that ocean white sturgeon fishing is catch-and-release only October 1, 2026 through June 30, 2027, with zero daily and annual retention, plus a report card and specific hook/handling rules. Do not apply this ocean rule automatically to every bay, tidal river, or freshwater reach. Verify the exact waterbody and current sturgeon rules.")
-                    snap("dungeness-crab", "closed", "RED — Dungeness crab season listed closed", "CDFW's Oct 9, 2026 summary says the season is closed as of July 31 and scheduled to reopen Nov 7, 2026. A scheduled reopening is not a guarantee; check for updates before crabbing.")
-                    snap("red-rock-crab", "open", "GREEN — Rock crab season listed open; limits apply", "CDFW says all rock crab species, including red crab, are open year-round statewide, with a 35-crab daily bag limit and 4-inch minimum. Check domoic-acid advisories, gear rules and local restrictions.")
+            def has_open(*terms):
+                return any(term in open_section for term in terms)
 
-                # Leopard shark: use the Northern Region shark entry, not the generic
-                # state-managed shark summary. The official page gives a year-round season,
-                # 3 fish daily/possession, and 36-inch minimum size.
-                if north_page and "the recreational fishery for leopard shark" in north_page and "open year-round" in north_page:
-                    species["leopard-shark"] = {
-                        "state": "open",
-                        "label": "GREEN — Leopard shark open year-round",
-                        "detail": "CDFW lists recreational leopard shark fishing as open year-round at all depths. Daily bag and possession limit: 3 fish. Minimum size: 36 inches total length. Leopard shark may not be taken or possessed in Groundfish Exclusion Areas. Check the exact location, marine protected areas, current in-season notices, and handling/fillet rules before fishing.",
-                        "source": north_url,
-                    }
+            def has_closed(*terms):
+                return any(term in closed_section for term in terms)
 
-                # Final source-specific overrides for the two cards still being corrected:
-                # California halibut follows the SF Bay page; surfperch follows Northern Region.
-                if page and "the recreational fishery for california halibut" in page and "remains open year-round" in page:
-                    species["california-halibut"] = {
-                        "state": "open",
-                        "label": "GREEN — California halibut open year-round",
-                        "detail": "CDFW's SF Bay District page lists California halibut as open year-round. North of Point Sur, the daily bag and possession limit is 2 fish and the minimum size is 22 inches total length. Check the exact water, gear restrictions and marine protected areas.",
-                        "source": _BAY_CDFW_URL,
-                    }
-                if north_page and "the recreational fishery for surfperch" in north_page and "open year-round" in north_page:
-                    species["surfperch"] = {
-                        "state": "open",
-                        "label": "GREEN — Northern Region surfperch open year-round",
-                        "detail": "CDFW's Northern Region page lists surfperch as open year-round. The daily bag and possession limit is 20 fish combined across species (except shiner perch), with no more than 10 of any one species. Shiner perch have a separate 20-fish limit. Redtail surfperch minimum size is 10½ inches total length.",
-                        "source": north_url,
-                    }
-
-                # Northern anchovy and Pacific sardine are open year-round under
-                # the general ocean finfish rules, with no numerical bag limit.
-                # Keep the Monterey Bay health advisory explicitly scoped to that area.
-                baitfish_url = "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/General-Ocean-Fishing-Regs"
-                baitfish_detail = "CDFW's general ocean finfish regulations state there are no closed seasons for finfish unless a species-specific rule says otherwise, and specifically list northern anchovy and Pacific sardine among species with no numerical bag limit. This applies to Humboldt-area ocean waters unless a local/in-season closure or health advisory applies. Dip nets may be used to take anchovies; check permitted gear, exact waterbody, marine protected areas, and current health advisories. The Monterey Bay anchovy restriction is geographically limited and should not be applied to Humboldt."
-                species["anchovies"] = {
-                    "state": "open",
-                    "label": "GREEN — Northern anchovy open year-round; no bag limit",
-                    "detail": baitfish_detail,
-                    "source": baitfish_url,
-                }
-                species["sardines"] = {
-                    "state": "open",
-                    "label": "GREEN — Pacific sardine open year-round; no bag limit",
-                    "detail": baitfish_detail,
-                    "source": baitfish_url,
+            def result(state):
+                return {
+                    "state": state,
+                    "label": "Legal to fish" if state == "open" else "Not legal to fish",
+                    "source": _BAY_CDFW_URL,
                 }
 
-                checked_at = now.strftime("%b %d, %Y %I:%M %p %Z")
-                _BAY_REG_CHECK.update({
-                    "checked_at": checked_at,
-                    "status": "ok" if page else "unavailable",
-                    "species": species,
-                    "sources": {"san_francisco_bay": _BAY_CDFW_URL},
-                    "refresh_interval_hours": 24,
-                    "message": ("Live check succeeded against the official CDFW San Francisco Bay District page. Status colours reflect this ocean summary only; bay/river, MPA, gear, size, bag, and health rules may add restrictions." if page else "LIVE CDFW CHECK FAILED. Showing a fallback snapshot based on the CDFW page published Oct 9, 2026; it may be out of date. Open the official page and verify before fishing. The site will retry after 24 hours."),
-                    "error": error,
-                })
-                _BAY_REG_CHECKED_TS = time.time()
-    return jsonify(_BAY_REG_CHECK)
+            species = {}
+
+            # Salmon is explicitly closed in the current Northern Region CDFW summary.
+            salmon_closed = has_closed("ocean salmon") or (
+                "ocean salmon" in full_text and "closed statewide" in full_text
+            )
+            species["chinook-salmon"] = result("closed" if salmon_closed else "open")
+            species["coho-salmon"] = result("closed" if salmon_closed else "open")
+
+            species["california-halibut"] = result(
+                "open" if has_open("california halibut") else "closed"
+            )
+            species["flounder"] = result(
+                "open" if has_open("pacific sanddab and other flatfish", "petrale sole and starry flounder") else "closed"
+            )
+            species["rockfish"] = result("open" if has_open("rockfish") else "closed")
+            species["surfperch"] = result("open" if has_open("surfperch") else "closed")
+            species["leopard-shark"] = result("open" if has_open("leopard shark") else "closed")
+
+            # CDFW places species without a separate seasonal closure under its
+            # general finfish / "Other species" rules. These are open unless a
+            # specific current closure is published.
+            other_species_open = has_open("other species")
+            species["anchovies"] = result("open" if other_species_open else "closed")
+            species["sardines"] = result("open" if other_species_open else "closed")
+            species["bat-ray"] = result("open" if other_species_open else "closed")
+
+            green_sturgeon_prohibited = (
+                "green sturgeon" in full_text
+                and ("may not be removed from the water, taken, or possessed at any time" in full_text
+                     or "green sturgeon" in closed_section)
+            )
+            species["green-sturgeon"] = result("closed" if green_sturgeon_prohibited else "open")
+
+            # White sturgeon is catch-and-release only during the CDFW season.
+            today = datetime.now(ZoneInfo("America/Los_Angeles")).date()
+            sturgeon_season = (today.month >= 10 or today.month <= 6)
+            if today.month == 1 and today.day <= 0:
+                sturgeon_season = False
+            species["white-sturgeon"] = result(
+                "open" if has_open("sturgeon") and sturgeon_season else "closed"
+            )
+
+            # The Northern Region page gives the Humboldt/Del Norte season dates.
+            # The local Humboldt Bay area is north of the specifically delayed
+            # coastal opening area described on the same CDFW page.
+            crab_season = (today.month > 11 or today.month == 11 and today.day >= 7) or today.month < 7 or (today.month == 7 and today.day <= 30)
+            species["dungeness-crab"] = result("open" if crab_season else "closed")
+            species["red-rock-crab"] = result("open" if has_open("rock crab") else "closed")
+
+            checked_at = datetime.now(ZoneInfo("America/Los_Angeles")).isoformat(timespec="minutes")
+            _BAY_REG_CHECK = {
+                "checked_at": checked_at,
+                "status": "ok",
+                "species": species,
+                "source": _BAY_CDFW_URL,
+                "refresh_interval_hours": 24,
+            }
+            _BAY_REG_CHECKED_TS = time.time()
+            return jsonify(_BAY_REG_CHECK)
+
+        except Exception as exc:
+            app.logger.warning("CDFW Bay species status check failed: %s", exc)
+            if _BAY_REG_CHECK.get("species"):
+                stale = dict(_BAY_REG_CHECK)
+                stale["status"] = "stale"
+                stale["message"] = "CDFW could not be reached; showing the last successful check."
+                return jsonify(stale)
+            return jsonify({
+                "status": "error",
+                "message": "CDFW could not be reached, so no current legal status is available.",
+                "source": _BAY_CDFW_URL,
+            }), 503
+
 
 @app.route("/map")
 def map_page():
