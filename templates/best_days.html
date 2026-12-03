@@ -38,7 +38,7 @@
 </section>
 <div class="section-head"><h2>Upcoming fishing windows</h2><div class="legend"><span><i class="dot" style="background:#20a464"></i>Excellent</span><span><i class="dot" style="background:#d8a62e"></i>Fair</span><span><i class="dot" style="background:#d94c45"></i>Poor</span></div></div>
 <div id="results" class="loading" aria-live="polite">Loading existing weather, wind and NOAA tide data…</div>
-<p class="footnote">Scoring weights: wind 40%, tide timing and incoming-tide rise 35%, weather 25%. All windows are calculated from Humboldt Bay / Eureka forecast data and NOAA station 9418767 (North Spit). Recommendations are condition estimates, not catch guarantees or fishing-access/legal advice. Always check current regulations and marine safety conditions.</p>
+<p class="footnote">Scoring weights: wind 30%, tide timing and incoming-tide rise 30%, weather 20%, Bay swell 20%. NOAA swell data refreshes every 5 hours; when the bay grid has no numeric wave forecast, the nearest available offshore NOAA marine forecast is used and labeled. All windows are calculated from Humboldt Bay / Eureka forecast data and NOAA station 9418767 (North Spit). Recommendations are condition estimates, not catch guarantees or fishing-access/legal advice. Always check current regulations and marine safety conditions.</p>
 </main>
 <script>
 (function(){
@@ -49,7 +49,7 @@ menuButton.addEventListener('click',function(){var open=!nav.classList.contains(
 backdrop.addEventListener('click',closeMenu);document.addEventListener('keydown',function(e){if(e.key==='Escape')closeMenu()});
 var $=function(id){return document.getElementById(id)};
 var lastRecommendations=[],countdownTimer=null;
-var PREDICTION_CACHE_KEY='fishHumboldtBestDaysPredictionV2',PREDICTION_REFRESH_MS=24*60*60*1000;
+var PREDICTION_CACHE_KEY='fishHumboldtBestDaysPredictionV2',PREDICTION_REFRESH_MS=5*60*60*1000;
 function fingerprintSources(weather,wind,tides,swells){
  var baySwell=(swells.locations||[]).find(function(x){return x.key==='bay'});
  var sourceData={weather:weather.towns&&weather.towns.Eureka||null,wind:{times:wind.times||[],speed:wind.speed||[],gusts:wind.gusts||[]},tides:tides.predicted||[],baySwell:baySwell&&baySwell.points||[]};
@@ -104,11 +104,11 @@ function interpolateTide(points,target){
  if(b===a)return Number(before.height);
  return Number(before.height)+(Number(after.height)-Number(before.height))*((t-a)/(b-a));
 }
-function scoreBaySwell(samples){
+function scoreBaySwell(samples,source){
  var heights=samples.map(function(x){return Number(x)}).filter(Number.isFinite);
  if(!heights.length)return null;
  var avg=heights.reduce(function(a,b){return a+b},0)/heights.length,max=Math.max.apply(null,heights);
- return {average:avg,max:max,score:max>4?0:(avg>=1&&avg<=4?100:75)};
+ return {average:avg,max:max,score:max>4?0:(avg>=1&&avg<=4?100:75),fallback:!!(source&&source.fallback),source:source&&source.source||'NOAA marine forecast'};
 }
 function makePredictions(weather,wind,tides,swells){
  var town=weather.towns&&weather.towns.Eureka;
@@ -137,7 +137,7 @@ function makePredictions(weather,wind,tides,swells){
   }
   var w=scoreWind(windSamples),wx=weatherScore(weatherSamples),swellSamples=[];
   for(var sh=0;sh<3;sh++){var sd=new Date(start.getTime()+sh*60*60*1000),sv=swellByHour[hourKey(localStamp(sd))];if(sv!=null)swellSamples.push(sv)}
-  var swell=scoreBaySwell(swellSamples);
+  var swell=scoreBaySwell(swellSamples,bayPoint);
   if(!w||!wx||weatherSamples.length<2||windSamples.length<2)continue;
   if(w.average>=20||w.maxGust>=30||wx.severe)continue;
   var tideScore=clamp(68+(tideEnd-tideStart)*12,0,100);
@@ -168,7 +168,7 @@ function render(){
  box.innerHTML=lastRecommendations.slice(0,12).map(function(p,i){
   var grade=p.score>=80?'excellent':p.score>=60?'fair':'poor';
   var label=p.score>=80?'EXCELLENT':p.score>=60?'FAIR':'POOR';
-  return '<article class="day-card '+grade+'"><div class="card-top"><div><div class="rank">#'+(i+1)+' · '+label+'</div><h3>'+fmtDate(p.start)+'</h3></div><div class="score">'+p.score+'<small> / 100</small></div></div><div class="window"><small>RECOMMENDED FISHING WINDOW</small><strong>'+fmtTime(p.start)+' – '+fmtTime(p.end)+'</strong></div><div class="details"><div class="detail"><small>Wind during window</small><strong>'+p.wind.average.toFixed(1)+' MPH avg · '+p.wind.maxGust.toFixed(1)+' MPH gust</strong></div><div class="detail"><small>Weather · temperature</small><strong>'+p.weatherText+' · '+Math.round(p.weather.temp)+'°F</strong></div><div class="detail"><small>Bay swell</small><strong>'+(p.swell?p.swell.average.toFixed(1)+' ft avg · '+p.swell.max.toFixed(1)+' ft max'+(p.swell.max>4?' · TOO HIGH':p.swell.average>=1?' · GOOD':' · LOW'):'Unavailable')+'</strong></div><div class="detail"><small>High tide</small><strong>'+fmtTime(p.high)+'</strong></div><div class="detail"><small>Tide timing</small><strong>2 hours before high tide · rising '+p.tideRise.toFixed(2)+' ft</strong></div></div><p class="why"><b>Why the bot picked this window:</b> '+explanation(p)+' <span class="muted">(Wind '+Math.round(p.wind.score)+'/100 · Tide '+p.tideScore+'/100 · Weather '+Math.round(p.weather.score)+'/100 · Swell '+(p.swell?Math.round(p.swell.score):'NA')+'/100)</span></p></article>';
+  return '<article class="day-card '+grade+'"><div class="card-top"><div><div class="rank">#'+(i+1)+' · '+label+'</div><h3>'+fmtDate(p.start)+'</h3></div><div class="score">'+p.score+'<small> / 100</small></div></div><div class="window"><small>RECOMMENDED FISHING WINDOW</small><strong>'+fmtTime(p.start)+' – '+fmtTime(p.end)+'</strong></div><div class="details"><div class="detail"><small>Wind during window</small><strong>'+p.wind.average.toFixed(1)+' MPH avg · '+p.wind.maxGust.toFixed(1)+' MPH gust</strong></div><div class="detail"><small>Weather · temperature</small><strong>'+p.weatherText+' · '+Math.round(p.weather.temp)+'°F</strong></div><div class="detail"><small>Bay swell</small><strong>'+(p.swell?p.swell.average.toFixed(1)+' ft avg · '+p.swell.max.toFixed(1)+' ft max'+(p.swell.max>4?' · TOO HIGH':p.swell.average>=1?' · GOOD':' · LOW')+(p.swell.fallback?' · NOAA offshore fallback':''):'Unavailable')+'</strong></div><div class="detail"><small>High tide</small><strong>'+fmtTime(p.high)+'</strong></div><div class="detail"><small>Tide timing</small><strong>2 hours before high tide · rising '+p.tideRise.toFixed(2)+' ft</strong></div></div><p class="why"><b>Why the bot picked this window:</b> '+explanation(p)+' <span class="muted">(Wind '+Math.round(p.wind.score)+'/100 · Tide '+p.tideScore+'/100 · Weather '+Math.round(p.weather.score)+'/100 · Swell '+(p.swell?Math.round(p.swell.score):'NA')+'/100)</span></p></article>';
  }).join('');
 }
 function updateCountdown(){
