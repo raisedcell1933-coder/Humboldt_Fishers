@@ -639,7 +639,7 @@ def get_weather(force=False):
                 "updated": now.isoformat(),
                 "week_start": week_start.date().isoformat(),
                 "source": "Open-Meteo hourly forecast (16-day model forecast)",
-                "status": "stale" if errors.get("provider") else ("partial" if errors or observation_errors else "live")}
+                "status": "stale" if errors.get("provider") else ("partial" if errors else "live")}
         _write_weather_history(data)
         weather_cache.update(fetched=now, data=data)
         return data
