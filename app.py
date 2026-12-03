@@ -1895,6 +1895,26 @@ def bay_regulations_status():
                 if slug in species and species[slug]["state"] == "open":
                     species[slug]["keep_rule"] = details
 
+            # Current Northern Region daily bag/possession limits (per person).
+            # The general ocean limit is 20 finfish combined, max 10 of any one
+            # species, unless a species-specific rule below says otherwise.
+            limit_rules = {
+                "california-halibut": "Daily limit: 2 fish per person.",
+                "flounder": "Daily limit: Pacific sanddab, petrale sole and starry flounder have no limit. Other flatfish: 10 per species, within the 20-finfish combined limit.",
+                "rockfish": "Daily limit: 10 fish in the Rockfish/Cabezon/Greenling complex combined. Copper rockfish: 1; vermilion/sunset rockfish: 4 combined in the Northern Management Area. No minimum size for rockfish.",
+                "surfperch": "Daily limit: 20 surfperch combined, max 10 of any one species. Shiner perch: separate limit of 20.",
+                "anchovies": "Daily limit: No limit.",
+                "sardines": "Daily limit: No limit.",
+                "leopard-shark": "Daily limit: 3 fish per person.",
+                "bat-ray": "Daily limit: 10 per person for this species, within the 20-finfish combined limit.",
+                "white-sturgeon": "Daily limit: 0 — catch and release only. Annual limit: 0.",
+                "dungeness-crab": "Daily limit: 10 crabs per person.",
+                "red-rock-crab": "Daily limit: 35 crabs per person.",
+            }
+            for slug, details in limit_rules.items():
+                if slug in species and species[slug]["state"] == "open":
+                    species[slug]["limit_rule"] = details
+
             checked_at = datetime.now(ZoneInfo("America/Los_Angeles")).isoformat(timespec="minutes")
             _BAY_REG_CHECK = {
                 "checked_at": checked_at,
