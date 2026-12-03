@@ -399,13 +399,12 @@ def fetch_nws_hourly(lat, lon):
         "temperature_unit": "fahrenheit", "wind_speed_unit": "mph",
         "timezone": "America/Los_Angeles", "forecast_days": 16,
     }
-    # Open-Meteo can temporarily throttle or reject the longest forecast request.
-    # Retry it, then fall back to a shorter supported horizon that still covers
-    # the complete next Monday-Sunday week when the 16-day response is unavailable.
+    # Both the current and next Monday-Sunday weeks must be available.
+    # Do not silently accept a short fallback forecast that leaves next week blank.
     import time
     payload = None
     last_error = None
-    for forecast_days in (16, 14, 10, 8):
+    for forecast_days in (16, 14):
         params["forecast_days"] = forecast_days
         for attempt in range(2):
             try:
@@ -418,10 +417,10 @@ def fetch_nws_hourly(lat, lon):
                 response.raise_for_status()
                 candidate = response.json()
                 candidate_times = candidate.get("hourly", {}).get("time", [])
-                if len(candidate_times) < 24 * 8:
+                if len(candidate_times) < 24 * 14:
                     raise RuntimeError(
                         f"Open-Meteo returned only {len(candidate_times)} hourly periods; "
-                        "at least eight days are needed to fill the next Monday-Sunday week."
+                        "at least 14 days are required to populate both weekly views."
                     )
                 payload = candidate
                 break
@@ -432,7 +431,7 @@ def fetch_nws_hourly(lat, lon):
         if payload is not None:
             break
     if payload is None:
-        raise RuntimeError(f"Open-Meteo forecast request failed after retries: {last_error}")
+        raise RuntimeError(f"Open-Meteo could not provide a full two-week forecast after retries: {last_error}")
     hourly = payload.get("hourly", {})
     times = hourly.get("time", [])
     codes = hourly.get("weather_code", [])
