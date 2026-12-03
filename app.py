@@ -1888,7 +1888,7 @@ def bay_regulations_status():
                 "leopard-shark": "Can keep — minimum size: 36 inches total length.",
                 "bat-ray": "Can keep — no minimum size.",
                 "white-sturgeon": "Catch and release only — no harvest is allowed. Keep it in the water; sturgeon report card required.",
-                "dungeness-crab": "Can keep — male crabs only; minimum size: 5¾ inches across the shell.",
+                "dungeness-crab": "Can keep — minimum size: 5¾ inches across the shell.",
                 "red-rock-crab": "Can keep — minimum size: 4 inches across the shell.",
             }
             for slug, details in keep_rules.items():
