@@ -1798,7 +1798,7 @@ def bay_regulations_status():
             # Keep image alt text because CDFW uses it to label Open / Closed categories.
             def keep_alt(match):
                 tag = match.group(0)
-                alt = re.search(r"\balt\s*=\s*['\"]([^'\"]*)['\"]", tag, re.I)
+                alt = re.search(r"""\balt\s*=\s*['"]([^'"]*)['"]""", tag, re.I)
                 return " " + (alt.group(1) if alt else "") + " "
             raw = re.sub(r"<img\b[^>]*>", keep_alt, raw, flags=re.I)
             raw = re.sub(r"<script\b[^>]*>.*?</script>|<style\b[^>]*>.*?</style>", " ", raw, flags=re.I | re.S)
