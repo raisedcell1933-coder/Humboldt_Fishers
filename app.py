@@ -1620,7 +1620,7 @@ def rivers_refresh_api():
 
 _BAY_SWELL_CACHE = {"fetched": None, "data": None}
 _BAY_SWELL_LOCK = Lock()
-_BAY_SWELL_TTL = 20 * 60
+_BAY_SWELL_TTL = 5 * 60 * 60  # Refresh NOAA swell forecast every five hours
 _BAY_SWELL_POINTS = [
     {"key": "ocean", "name": "Ocean — offshore of Eureka", "lat": 40.75, "lon": -124.39,
      "description": "NWS marine point approximately 11 nautical miles west-southwest of Eureka."},
@@ -1718,11 +1718,26 @@ def bay_swells_api():
                     app.logger.warning("NOAA swell forecast unavailable for %s: %s", point["name"], exc)
                     locations.append({**point, "ok": False, "points": [], "available_fields": [],
                                       "error": "NA — NOAA marine swell data is not available for this location right now."})
+        # The dedicated Humboldt Bay entrance-channel page is primarily forecast graphics,
+        # not a machine-readable hourly feed. Fall back to the nearest available NOAA
+        # offshore marine-grid forecast when the bay grid has no numeric wave heights.
+        bay_index = next((i for i, item in enumerate(locations) if item.get('key') == 'bay'), None)
+        ocean_point = next((item for item in locations if item.get('key') == 'ocean' and item.get('ok') and item.get('points')), None)
+        if bay_index is not None and not locations[bay_index].get('ok') and ocean_point:
+            locations[bay_index] = {
+                **locations[bay_index],
+                'ok': True, 'fallback': True,
+                'fallback_from': ocean_point.get('name'),
+                'description': 'Nearest available NOAA offshore marine forecast used because the entrance-channel point has no numeric wave-height feed.',
+                'source': 'NOAA NWS offshore marine-grid fallback',
+                'points': ocean_point['points'],
+                'available_fields': ocean_point.get('available_fields', []),
+                'error': None,
+            }
         data = {"updated": datetime.now(PACIFIC).isoformat(), "source": "National Weather Service Eureka marine forecast grid",
                 "source_url": "https://www.weather.gov/eka/marine", "bay_bar_url": "https://www.weather.gov/eka/humboldtBayEntranceChannelForecast", "buoy_monitor_url": "https://www.weather.gov/eka/buoymonitor", "locations": locations,
                 "forecast_limit_days": 7,
-                "note": "NOAA coastal marine grid forecasts currently provide up to 7 days. Any part of next week outside the published forecast window is shown as NA; no values are invented."}
-        _BAY_SWELL_CACHE.update(fetched=now_ts, data=data)
+                "note": "Bay entrance values use the dedicated NOAA entrance-channel forecast when numeric data is available; otherwise the nearest available NOAA offshore marine-grid forecast is used and labeled as a fallback. Forecast data refreshes every five hours."}
         return jsonify(data)
 
 _BAY_REG_CHECK = {"checked_at": None, "status": "unknown", "species": {}}
