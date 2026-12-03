@@ -1770,7 +1770,7 @@ _BAY_CDFW_URL = "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/N
 @app.route("/api/bay-regulations-status")
 def bay_regulations_status():
     """Check CDFW's Northern Region rules and cache the result for 24 hours."""
-    global _BAY_REG_CHECKED_TS
+    global _BAY_REG_CHECK, _BAY_REG_CHECKED_TS
     import time
     from datetime import datetime
     from zoneinfo import ZoneInfo
@@ -1864,8 +1864,6 @@ def bay_regulations_status():
             # White sturgeon is catch-and-release only during the CDFW season.
             today = datetime.now(ZoneInfo("America/Los_Angeles")).date()
             sturgeon_season = (today.month >= 10 or today.month <= 6)
-            if today.month == 1 and today.day <= 0:
-                sturgeon_season = False
             species["white-sturgeon"] = result(
                 "open" if has_open("sturgeon") and sturgeon_season else "closed"
             )
