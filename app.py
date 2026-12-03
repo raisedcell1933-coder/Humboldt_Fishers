@@ -1875,6 +1875,26 @@ def bay_regulations_status():
             species["dungeness-crab"] = result("open" if crab_season else "closed")
             species["red-rock-crab"] = result("open" if has_open("rock crab") else "closed")
 
+            # Harvest guidance is shown only while the species is legally open.
+            # Values below follow the current CDFW ocean regulations; special species
+            # groups retain a note where their size rules vary by exact species.
+            keep_rules = {
+                "california-halibut": "Can keep — minimum size: 22 inches total length.",
+                "flounder": "Can keep — no minimum size for Pacific sanddab and starry flounder; check the rules for other flatfish.",
+                "rockfish": "Can keep — size and bag limits vary by rockfish species; check the current groundfish table.",
+                "surfperch": "Can keep — redtail surfperch minimum size: 10½ inches; other surfperch have no minimum size.",
+                "anchovies": "Can keep — no minimum size.",
+                "sardines": "Can keep — no minimum size.",
+                "leopard-shark": "Can keep — minimum size: 36 inches total length.",
+                "bat-ray": "Can keep — no minimum size.",
+                "white-sturgeon": "Catch and release only — no harvest is allowed. Keep it in the water; sturgeon report card required.",
+                "dungeness-crab": "Can keep — male crabs only; minimum size: 5¾ inches across the shell.",
+                "red-rock-crab": "Can keep — minimum size: 4 inches across the shell.",
+            }
+            for slug, details in keep_rules.items():
+                if slug in species and species[slug]["state"] == "open":
+                    species[slug]["keep_rule"] = details
+
             checked_at = datetime.now(ZoneInfo("America/Los_Angeles")).isoformat(timespec="minutes")
             _BAY_REG_CHECK = {
                 "checked_at": checked_at,
