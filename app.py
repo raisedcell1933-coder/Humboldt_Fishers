@@ -1656,7 +1656,7 @@ def rivers_refresh_api():
 
 _BAY_SWELL_CACHE = {"fetched": None, "data": None}
 _BAY_SWELL_LOCK = Lock()
-_BAY_SWELL_TTL = 15 * 60
+_BAY_SWELL_TTL = 20 * 60
 _BAY_SWELL_POINTS = [
     {"key": "ocean", "name": "Ocean — offshore of Eureka", "lat": 40.75, "lon": -124.39,
      "description": "NWS marine point approximately 11 nautical miles west-southwest of Eureka."},
