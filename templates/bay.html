@@ -163,14 +163,24 @@
       if(!rule){rule=document.createElement('div');rule.dataset.keepRule='';rule.className='keep-rule';status.insertAdjacentElement('afterend',rule);}
       rule.textContent=result.keep_rule;
       rule.hidden=false;
+      let limit=card.querySelector('[data-limit-rule]');
+      if(result.limit_rule){
+       if(!limit){limit=document.createElement('div');limit.dataset.limitRule='';limit.className='keep-rule limit-rule';rule.insertAdjacentElement('afterend',limit);}
+       limit.textContent=result.limit_rule;
+       limit.hidden=false;
+      }else if(limit){limit.remove();}
      }else if(rule){
       rule.remove();
+      const limit=card.querySelector('[data-limit-rule]');
+      if(limit)limit.remove();
      }
     }else{
      status.textContent='Status unavailable';
      status.className='status check';
      const oldRule=card.querySelector('[data-keep-rule]');
      if(oldRule)oldRule.remove();
+     const oldLimit=card.querySelector('[data-limit-rule]');
+     if(oldLimit)oldLimit.remove();
     }
    });
   }catch(error){
