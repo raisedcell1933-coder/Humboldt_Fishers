@@ -395,7 +395,7 @@ def fetch_nws_hourly(lat, lon):
     """Fetch a real 16-day hourly weather forecast from Open-Meteo for the selected town."""
     params = {
         "latitude": lat, "longitude": lon,
-        "hourly": "temperature_2m,precipitation_probability,precipitation,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m",
+        "hourly": "temperature_2m,precipitation_probability,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m",
         "temperature_unit": "fahrenheit", "wind_speed_unit": "mph",
         "timezone": "America/Los_Angeles", "forecast_days": 16,
     }
@@ -458,7 +458,6 @@ def fetch_nws_hourly(lat, lon):
             "cloudCover": (hourly.get("cloud_cover") or [None] * len(times))[i],
             "shortForecast": description(codes[i] if i < len(codes) else None),
             "precipitationProbability": (hourly.get("precipitation_probability") or [None] * len(times))[i],
-            "precipitationMm": (hourly.get("precipitation") or [None] * len(times))[i],
             "windSpeed": (hourly.get("wind_speed_10m") or [None] * len(times))[i],
             "windDirection": (hourly.get("wind_direction_10m") or [None] * len(times))[i],
             "icon": None,
@@ -619,39 +618,6 @@ def get_weather(force=False):
                     towns[name] = []
         merged_towns = _merge_weekly_weather(saved, towns, now)
 
-        # Observed-rain reports are supplementary. Fetch them concurrently too,
-        # so one slow station cannot delay every other town's report.
-        observation_errors = {}
-        with ThreadPoolExecutor(max_workers=len(WEATHER_TOWNS)) as pool:
-            observation_jobs = {
-                pool.submit(fetch_nws_observed_rain, name, lat, lon): name
-                for name, (lat, lon) in WEATHER_TOWNS.items()
-            }
-            for job in as_completed(observation_jobs):
-                name = observation_jobs[job]
-                try:
-                    observation = job.result()
-                    if not observation:
-                        continue
-                    target_hour = observation["hour"]
-                    for period in merged_towns.get(name, []):
-                        try:
-                            period_dt = datetime.fromisoformat(period.get("startTime", "").replace("Z", "+00:00"))
-                            if period_dt.tzinfo is None:
-                                period_dt = period_dt.replace(tzinfo=PACIFIC)
-                            else:
-                                period_dt = period_dt.astimezone(PACIFIC)
-                            if period_dt.strftime("%Y-%m-%dT%H:%M") == target_hour:
-                                period["observedPrecipitationMm"] = observation["millimeters"]
-                                period["observedStation"] = observation["station"]
-                                period["observedAt"] = observation["observedAt"]
-                                break
-                        except (TypeError, ValueError):
-                            continue
-                except Exception as exc:
-                    observation_errors[name] = str(exc)
-                    app.logger.warning("Observed rain unavailable for %s: %s", name, exc)
-
         if not any(merged_towns.values()):
             # If the forecast provider is temporarily unavailable, serve the
             # durable saved forecast for this and next week instead of returning
@@ -670,10 +636,9 @@ def get_weather(force=False):
                 )
         week_start, _ = _week_bounds(now)
         data = {"towns": merged_towns, "errors": errors,
-                "observation_errors": observation_errors, "updated": now.isoformat(),
+                "updated": now.isoformat(),
                 "week_start": week_start.date().isoformat(),
                 "source": "Open-Meteo hourly forecast (16-day model forecast)",
-                "observed_source": "National Weather Service station observations — latest reported one-hour precipitation from the nearest available station",
                 "status": "stale" if errors.get("provider") else ("partial" if errors or observation_errors else "live")}
         _write_weather_history(data)
         weather_cache.update(fetched=now, data=data)
