@@ -1667,6 +1667,49 @@ def _nws_wave_series(grid_data, field):
             continue
     return result
 
+def _fetch_open_meteo_bay_swell(point):
+    """Fetch hourly wave and swell forecasts for the Humboldt Bay entrance from Open-Meteo Marine."""
+    params = {
+        'latitude': point['lat'], 'longitude': point['lon'],
+        'hourly': 'wave_height,swell_wave_height,wave_direction,wave_period,swell_wave_period',
+        'timezone': 'America/Los_Angeles', 'forecast_days': 7,
+        'length_unit': 'imperial', 'cell_selection': 'sea',
+    }
+    response = requests.get('https://marine-api.open-meteo.com/v1/marine', params=params,
+                            headers={'User-Agent': 'FishHumboldt/1.0 (https://fishhumboldt.com)'}, timeout=25)
+    response.raise_for_status()
+    payload = response.json()
+    hourly = payload.get('hourly') or {}
+    times = hourly.get('time') or []
+    waves = hourly.get('wave_height') or []
+    swells = hourly.get('swell_wave_height') or []
+    directions = hourly.get('wave_direction') or []
+    periods = hourly.get('wave_period') or []
+    swell_periods = hourly.get('swell_wave_period') or []
+    points = []
+    for i, stamp in enumerate(times):
+        try:
+            wave = waves[i] if i < len(waves) else None
+            swell = swells[i] if i < len(swells) else None
+            if wave is None and swell is None:
+                continue
+            row = {'time': datetime.fromisoformat(str(stamp)).isoformat(timespec='minutes')}
+            if wave is not None: row['waveHeight'] = float(wave)
+            if swell is not None: row['primarySwellHeight'] = float(swell)
+            if i < len(directions) and directions[i] is not None: row['waveDirection'] = float(directions[i])
+            if i < len(periods) and periods[i] is not None: row['wavePeriod'] = float(periods[i])
+            if i < len(swell_periods) and swell_periods[i] is not None: row['primarySwellPeriod'] = float(swell_periods[i])
+            points.append(row)
+        except (TypeError, ValueError, IndexError):
+            continue
+    if not points:
+        raise RuntimeError('Open-Meteo returned no numeric wave-height forecast for the Bay entrance grid cell.')
+    return {**point, 'ok': True, 'points': points,
+            'available_fields': ['waveHeight', 'primarySwellHeight', 'waveDirection', 'wavePeriod'],
+            'source': 'Open-Meteo Marine API', 'model_latitude': payload.get('latitude'),
+            'model_longitude': payload.get('longitude'),
+            'description': 'Hourly marine forecast for the Humboldt Bay entrance using the nearest sea grid cell.'}
+
 def _fetch_bay_swell_point(point):
     headers = {"User-Agent": "FishHumboldt/1.0 (NOAA Eureka marine swell display; https://fishhumboldt.com)",
                "Accept": "application/geo+json"}
@@ -1709,7 +1752,7 @@ def bay_swells_api():
             return jsonify(_BAY_SWELL_CACHE["data"])
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=2) as pool:
-            futures = [pool.submit(_fetch_bay_swell_point, point) for point in _BAY_SWELL_POINTS]
+            futures = [pool.submit(_fetch_open_meteo_bay_swell if point['key'] == 'bay' else _fetch_bay_swell_point, point) for point in _BAY_SWELL_POINTS]
             locations = []
             for point, future in zip(_BAY_SWELL_POINTS, futures):
                 try:
@@ -1734,10 +1777,10 @@ def bay_swells_api():
                 'available_fields': ocean_point.get('available_fields', []),
                 'error': None,
             }
-        data = {"updated": datetime.now(PACIFIC).isoformat(), "source": "National Weather Service Eureka marine forecast grid",
-                "source_url": "https://www.weather.gov/eka/marine", "bay_bar_url": "https://www.weather.gov/eka/humboldtBayEntranceChannelForecast", "buoy_monitor_url": "https://www.weather.gov/eka/buoymonitor", "locations": locations,
+        data = {"updated": datetime.now(PACIFIC).isoformat(), "source": "Open-Meteo Marine API for Humboldt Bay entrance; NWS marine grid for offshore ocean",
+                "source_url": "https://open-meteo.com/en/docs/marine-weather-api", "bay_bar_url": "https://www.weather.gov/eka/humboldtBayEntranceChannelForecast", "buoy_monitor_url": "https://www.weather.gov/eka/buoymonitor", "locations": locations,
                 "forecast_limit_days": 7,
-                "note": "Bay entrance values use the dedicated NOAA entrance-channel forecast when numeric data is available; otherwise the nearest available NOAA offshore marine-grid forecast is used and labeled as a fallback. Forecast data refreshes every five hours."}
+                "note": "Humboldt Bay entrance hourly wave and swell forecasts are supplied by Open-Meteo Marine API using sea-grid cell selection. Forecast data refreshes every five hours. Coastal model values are estimates and are not for navigation."}
         return jsonify(data)
 
 _BAY_REG_CHECK = {"checked_at": None, "status": "unknown", "species": {}}
