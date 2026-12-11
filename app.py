@@ -1620,7 +1620,7 @@ def rivers_refresh_api():
 
 _BAY_SWELL_CACHE = {"fetched": None, "data": None}
 _BAY_SWELL_LOCK = Lock()
-_BAY_SWELL_TTL = 5 * 60 * 60  # Refresh NOAA swell forecast every five hours
+_BAY_SWELL_TTL = 5 * 60 * 60  # Refresh marine swell forecast every five hours
 _BAY_SWELL_POINTS = [
     {"key": "ocean", "name": "Ocean — offshore of Eureka", "lat": 40.75, "lon": -124.39,
      "description": "NWS marine point approximately 11 nautical miles west-southwest of Eureka."},
@@ -1672,7 +1672,7 @@ def _fetch_open_meteo_bay_swell(point):
     params = {
         'latitude': point['lat'], 'longitude': point['lon'],
         'hourly': 'wave_height,swell_wave_height,wave_direction,wave_period,swell_wave_period',
-        'timezone': 'America/Los_Angeles', 'forecast_days': 7,
+        'timezone': 'America/Los_Angeles', 'forecast_days': 8,
         'length_unit': 'imperial', 'cell_selection': 'sea',
     }
     response = requests.get('https://marine-api.open-meteo.com/v1/marine', params=params,
