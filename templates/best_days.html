@@ -118,7 +118,7 @@ function makePredictions(weather,wind,tides,swells){
  (wind.times||[]).forEach(function(t,i){windByHour[hourKey(t)]={speed:wind.speed&&wind.speed[i],gust:wind.gusts&&wind.gusts[i]}});
  var points=(tides.predicted||[]).filter(function(p){return p.time&&Number.isFinite(Number(p.height))}).sort(function(a,b){return localDate(a.time)-localDate(b.time)});
  var bayPoint=(swells.locations||[]).find(function(x){return x.key==='bay'}),swellByHour={};
- (bayPoint&&bayPoint.points||[]).forEach(function(p){var d=localDate(p.time);if(d&&p.waveHeight!=null&&Number.isFinite(Number(p.waveHeight)))swellByHour[hourKey(localStamp(d))]=Number(p.waveHeight)});
+ (bayPoint&&bayPoint.points||[]).forEach(function(p){var d=localDate(p.time),height=p.waveHeight!=null?p.waveHeight:p.primarySwellHeight;if(d&&height!=null&&Number.isFinite(Number(height)))swellByHour[hourKey(localStamp(d))]=Number(height)});
  if(points.length<10)throw new Error('NOAA tide predictions are incomplete.');
  var now=new Date(),out=[];
  for(var i=1;i<points.length-1;i++){
