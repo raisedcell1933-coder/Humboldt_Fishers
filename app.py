@@ -1842,12 +1842,20 @@ def bay_regulations_status():
             def has_closed(*terms):
                 return any(term in closed_section for term in terms)
 
-            def result(state):
-                return {
+            def result(state, reason=None):
+                labels = {
+                    "open": "Legal to fish",
+                    "closed": "Not legal to fish",
+                    "conditional": "Special restrictions",
+                }
+                item = {
                     "state": state,
-                    "label": "Legal to fish" if state == "open" else "Not legal to fish",
+                    "label": labels.get(state, "Status unavailable"),
                     "source": _BAY_CDFW_URL,
                 }
+                if reason:
+                    item["reason"] = reason
+                return item
 
             species = {}
 
@@ -1886,8 +1894,11 @@ def bay_regulations_status():
             # White sturgeon is catch-and-release only during the CDFW season.
             today = datetime.now(ZoneInfo("America/Los_Angeles")).date()
             sturgeon_season = (today.month >= 10 or today.month <= 6)
+            white_sturgeon_open = has_open("sturgeon") and sturgeon_season
             species["white-sturgeon"] = result(
-                "open" if has_open("sturgeon") and sturgeon_season else "closed"
+                "conditional" if white_sturgeon_open else "closed",
+                "Catch and release only: harvest is prohibited. Keep the fish in the water and follow the sturgeon report-card requirements."
+                if white_sturgeon_open else None
             )
 
             # The Northern Region page gives the Humboldt/Del Norte season dates.
