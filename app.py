@@ -1905,7 +1905,11 @@ def bay_regulations_status():
             # The local Humboldt Bay area is north of the specifically delayed
             # coastal opening area described on the same CDFW page.
             crab_season = (today.month > 11 or today.month == 11 and today.day >= 7) or today.month < 7 or (today.month == 7 and today.day <= 30)
-            species["dungeness-crab"] = result("open" if crab_season else "closed")
+            species["dungeness-crab"] = result(
+                "conditional" if crab_season else "closed",
+                "Special seasonal and harvest rules apply. Check the current CDFW season dates, 5¾-inch minimum shell size, and daily bag limit before keeping crab."
+                if crab_season else None
+            )
             species["red-rock-crab"] = result("open" if has_open("rock crab") else "closed")
 
             # Harvest guidance is shown only while the species is legally open.
